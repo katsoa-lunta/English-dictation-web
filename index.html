@@ -235,6 +235,90 @@
       color: var(--muted);
       margin-top: 8px;
     }
+    /* 内置词库 */
+    .lib-cats {
+      display: flex;
+      gap: 8px;
+      overflow-x: auto;
+      padding: 4px 0 10px;
+      margin-bottom: 4px;
+    }
+    .lib-cat {
+      flex-shrink: 0;
+      padding: 6px 14px;
+      border-radius: 20px;
+      border: 1px solid var(--border);
+      background: var(--card);
+      color: var(--muted);
+      font-size: 0.88rem;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+    .lib-cat.active {
+      background: var(--primary);
+      border-color: var(--primary);
+      color: #fff;
+      font-weight: 500;
+    }
+    .lib-books {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+      margin-bottom: 12px;
+    }
+    .lib-book {
+      padding: 10px 12px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: var(--card);
+      cursor: pointer;
+      text-align: left;
+      font-size: 0.92rem;
+      transition: all 0.15s;
+    }
+    .lib-book:hover { border-color: var(--primary); }
+    .lib-book.active { border-color: var(--primary); background: #eef2ff; }
+    .lib-book .cnt { display: block; font-size: 0.78rem; color: var(--muted); margin-top: 2px; }
+    .lib-preview {
+      max-height: 200px;
+      overflow-y: auto;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 8px 12px;
+      margin: 10px 0;
+      font-size: 0.88rem;
+      background: #fbfdff;
+    }
+    .lib-preview .row { padding: 3px 0; border-bottom: 1px dashed #eef2f6; }
+    .lib-preview .row:last-child { border-bottom: none; }
+    .lib-preview .ph { color: var(--muted); font-size: 0.8rem; margin-left: 6px; }
+    .lib-preview .tr { color: var(--muted); margin-left: 6px; }
+    .lib-counts { display: flex; gap: 8px; margin-bottom: 12px; flex-wrap: wrap; }
+    .lib-counts label {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 6px 12px;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      font-size: 0.88rem;
+      cursor: pointer;
+    }
+    .lib-counts label.on { border-color: var(--primary); background: #eef2ff; color: var(--primary-dark); }
+    .lib-counts input { display: none; }
+    .lib-entry {
+      width: 100%;
+      margin-top: 10px;
+      padding: 14px;
+      border-radius: 12px;
+      border: 1px solid var(--border);
+      background: linear-gradient(135deg, #eef2ff, #f5f3ff);
+      color: var(--primary-dark);
+      font-size: 0.95rem;
+      font-weight: 500;
+      cursor: pointer;
+    }
+    .lib-entry:hover { border-color: var(--primary); }
   </style>
 </head>
 <body>
@@ -252,8 +336,9 @@
       <img id="previewImg" class="preview-img" alt="预览">
       <div id="ocrLoading" class="loading hidden"><span class="spinner"></span>正在识别图片中的单词...</div>
       
+      <button class="lib-entry" onclick="app.openLibrary()">📖 没有图片？从内置词库选词（45 本词书 · 2.3 万词）</button>
       <div id="wordSection" class="hidden">
-        <h3>识别到的单词</h3>
+        <h3>单词列表</h3>
         <div id="wordList" class="word-list"></div>
         <div id="uncertainSection" class="hidden">
           <p class="tip" style="margin-bottom:4px;">🤔 待确认（置信度偏低，确认无误点 ＋ 加入）：</p>
@@ -265,6 +350,23 @@
           <button class="btn btn-secondary" onclick="app.reOcr()">🔄 重新识别</button>
           <button class="btn btn-primary btn-block" onclick="app.startPractice()">开始听写 ✏️</button>
         </div>
+      </div>
+    </div>
+
+    <!-- 词库选择阶段 -->
+    <div id="stage-library" class="card hidden">
+      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:4px;">
+        <h3 style="margin:0;">📖 内置词库</h3>
+        <button class="btn btn-secondary" style="padding:6px 14px;font-size:0.88rem;" onclick="app.closeLibrary()">返回</button>
+      </div>
+      <p class="tip" style="margin:0 0 8px;">选择教材词书，整本或随机抽词载入听写列表：</p>
+      <div id="libLoading" class="loading hidden"><span class="spinner"></span>加载词库中...</div>
+      <div id="libCats" class="lib-cats"></div>
+      <div id="libBooks" class="lib-books"></div>
+      <div id="libDetail" class="hidden">
+        <div id="libPreview" class="lib-preview"></div>
+        <div id="libCounts" class="lib-counts"></div>
+        <button class="btn btn-primary btn-block" onclick="app.confirmLibrary()">载入词表 ✏️</button>
       </div>
     </div>
 
@@ -318,7 +420,7 @@
   </div>
 
   <script>
-    const app = {
+    window.app = {
       words: [],
       uncertain: [],
       current: 0,
@@ -480,11 +582,123 @@
 
       collectWords() {
         const manual = document.getElementById('manualWords').value;
+        // 按行/逗号分隔，支持短语（字母、空格、撇号、连字符，2-40 字符）
         const merged = [
           ...this.words,
-          ...manual.split(/[\s,，]+/).map(w => w.trim().toLowerCase()).filter(w => /^[a-z]{2,20}$/.test(w))
+          ...manual
+            .split(/[\n,，;；]+/)
+            .map(w => w.trim().toLowerCase().replace(/\s+/g, ' '))
+            .filter(w => w.length <= 40 && /^[a-z][a-z''\- ]*[a-z]$/.test(w))
         ];
         return [...new Set(merged)];
+      },
+
+      /* ---------- 内置词库 ---------- */
+      lib: { index: null, cat: null, bookId: null, data: null, pick: 'all' },
+
+      loadJs(src) {
+        return new Promise((resolve, reject) => {
+          const s = document.createElement('script');
+          s.src = src;
+          s.onload = resolve;
+          s.onerror = () => reject(new Error('加载失败：' + src));
+          document.head.appendChild(s);
+        });
+      },
+
+      async openLibrary() {
+        this.showStage('stage-library');
+        if (this.lib.index) return;
+        const loading = document.getElementById('libLoading');
+        loading.classList.remove('hidden');
+        try {
+          await this.loadJs('./wordbooks/index.js');
+          this.lib.index = window.WORDBOOKS_INDEX;
+          this.renderLibCats();
+          this.selectLibCat(this.lib.index.categories[0].id);
+        } catch (e) {
+          alert(e.message);
+        } finally {
+          loading.classList.add('hidden');
+        }
+      },
+
+      closeLibrary() {
+        this.showStage('stage-upload');
+      },
+
+      renderLibCats() {
+        document.getElementById('libCats').innerHTML = this.lib.index.categories.map(c => `
+          <button class="lib-cat ${this.lib.cat === c.id ? 'active' : ''}" onclick="app.selectLibCat('${c.id}')">${c.name}</button>
+        `).join('');
+      },
+
+      selectLibCat(catId) {
+        this.lib.cat = catId;
+        this.renderLibCats();
+        const cat = this.lib.index.categories.find(c => c.id === catId);
+        document.getElementById('libBooks').innerHTML = cat.books.map(id => {
+          const b = this.lib.index.books[id];
+          return `<button class="lib-book ${this.lib.bookId === id ? 'active' : ''}" onclick="app.selectLibBook('${id}')">${b.title}<span class="cnt">${b.count} 词</span></button>`;
+        }).join('');
+      },
+
+      async selectLibBook(id) {
+        this.lib.bookId = id;
+        this.lib.pick = 'all';
+        this.selectLibCat(this.lib.cat);
+        const loading = document.getElementById('libLoading');
+        loading.classList.remove('hidden');
+        try {
+          if (!window.WORDBOOKS_DATA || !window.WORDBOOKS_DATA[id]) {
+            await this.loadJs('./wordbooks/' + id + '.js');
+          }
+          this.lib.data = window.WORDBOOKS_DATA[id];
+          this.renderLibDetail();
+        } catch (e) {
+          alert(e.message);
+        } finally {
+          loading.classList.add('hidden');
+        }
+      },
+
+      renderLibDetail() {
+        const d = this.lib.data;
+        document.getElementById('libDetail').classList.remove('hidden');
+        document.getElementById('libPreview').innerHTML = d.words.map(w => `
+          <div class="row"><b>${w.w}</b>${w.p ? `<span class="ph">/${w.p}/</span>` : ''}${w.t ? `<span class="tr">${w.t}</span>` : ''}</div>
+        `).join('');
+        const n = d.count;
+        const opts = [['all', `全部 ${n} 词`]];
+        if (n > 20) opts.push(['20', '随机 20 词']);
+        if (n > 50) opts.push(['50', '随机 50 词']);
+        document.getElementById('libCounts').innerHTML = opts.map(([v, label]) => `
+          <label class="${this.lib.pick === v ? 'on' : ''}"><input type="radio" name="libCount" value="${v}" ${this.lib.pick === v ? 'checked' : ''} onchange="app.setLibPick('${v}')">${label}</label>
+        `).join('');
+      },
+
+      setLibPick(v) {
+        this.lib.pick = v;
+        this.renderLibDetail();
+      },
+
+      confirmLibrary() {
+        const d = this.lib.data;
+        if (!d) return;
+        let picked = d.words.map(w => w.w);
+        if (this.lib.pick !== 'all') {
+          const n = parseInt(this.lib.pick, 10);
+          picked = picked.slice();
+          for (let i = picked.length - 1; i > 0; i--) {
+            const j = Math.floor(Math.random() * (i + 1));
+            const t = picked[i]; picked[i] = picked[j]; picked[j] = t;
+          }
+          picked = picked.slice(0, n);
+        }
+        this.words = [...new Set([...this.words, ...picked])];
+        this.renderWords();
+        document.getElementById('wordSection').classList.remove('hidden');
+        this.closeLibrary();
       },
 
       startPractice() {

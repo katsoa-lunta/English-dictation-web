@@ -1,6 +1,6 @@
 # 英语听写 · English Dictation（纯前端版）
 
-上传单词表照片，浏览器内 OCR 识别，TTS 语音朗读，逐词拼写练习，成绩单 + 错词复习。
+上传单词表照片，浏览器内 OCR 识别，TTS 语音朗读，逐词拼写练习，成绩单 + 错词复习。自带 45 本教材词书（2.3 万词），不拍照也能直接选词练。
 
 ## 识别准确度优化
 
@@ -15,6 +15,20 @@
 - **待确认区**：词典未命中但形态合法的疑似词进入待确认区，用户一键决定保留或丢弃，不直接漏掉。
 - **3 worker 并行**：多个 Tesseract worker 并行处理 PSM 3/6/11 多模式识别，整图识别约 15 秒内完成。
 - **模块化回归测试**：OCR 引擎与界面分离，71 条断言覆盖 11 组真实 Tesseract 输出样本（含手写批注实拍图）。
+
+## 内置词库
+
+无需拍照，点首页「从内置词库选词」即可按教材选词：
+
+- **小学 · 人教版**：三至六年级上下册（8 本，约 850 词）
+- **初中 · 人教版**：七至九年级（5 本，约 2300 词）
+- **初中 · 外研社版**：七至九年级（6 本，约 2100 词）
+- **高中 · 人教版**：必修 1-5 + 选修 6-11（11 本，约 3900 词）
+- **高中 · 北师大版**：必修一至五 + 选修六至十一（11 本，约 3300 词）
+- **考纲词汇**：中考必备（1417 词）、高考必备（3663 词）
+- **大学英语**：四级（3737 词）、六级（2078 词）
+
+选中词书后可预览词条（含音标与中文释义），支持整本载入或随机抽 20/50 词。词库以 `<script>` 按需加载，`file://` 直开也能用；词表数据整理自 [kajweb/dict](https://github.com/kajweb/dict) 开源词库。
 
 ## 使用方式
 
@@ -44,7 +58,7 @@ node run-ocr-tests.js
 
 ## 部署到 GitHub Pages
 
-1. 把整个目录推送到 GitHub 仓库，确保 `index.html`、`ocr-engine.js`、`english-words.js`、`vendor/`、`tessdata/` 和许可证文件一起提交。
+1. 把整个目录推送到 GitHub 仓库，确保 `index.html`、`ocr-engine.js`、`english-words.js`、`wordbooks/`、`vendor/`、`tessdata/` 和许可证文件一起提交。
 2. 仓库 Settings → Pages → Source 选择 `Deploy from a branch`。
 3. 分支选择 `main`，目录选择 `/(root)`，保存。
 4. 访问 `https://<用户名>.github.io/<仓库名>/`。
@@ -54,7 +68,7 @@ node run-ocr-tests.js
 1. **OCR 识别准确度**：Tesseract.js 对印刷体识别效果较好，手写体或复杂背景可能识别不准。识别后支持手动修改单词列表。
 2. **语音发音质量**：取决于你的设备系统是否安装了英文语音包。推荐使用 Chrome 或 Edge 浏览器，语音效果较好。
 3. **完全离线**：语言包与引擎已打包在仓库内（`tessdata/`、`vendor/`），首次打开也不需联网下载。
-4. **识别过滤规则**：仅保留 2–20 个字母的纯英文单词；单字母词（a/I）与带连字符/撇号的词（如 mother-in-law、don't）会被过滤，识别后可手动补充。
+4. **识别过滤规则**：OCR 识别仅保留 2–20 个字母的纯英文单词；单字母词（a/I）与带连字符/撇号的词（如 mother-in-law、don't）会被 OCR 过滤。手动输入与内置词库支持短语、撇号和连字符（2–40 字符）。
 5. **浏览器兼容性**：需要支持 Web Speech API 的现代浏览器（Chrome、Edge、Safari、Firefox 等）。
 6. **数据隐私**：所有单词和听写记录存储在浏览器 `localStorage`，不会上传到服务器；图片仅在本机浏览器中处理。
 7. **词典来源**：`english-words.js` 使用 `an-array-of-english-words`（MIT）并补充常见教材姓名与缩写，许可证见 `ENGLISH_WORDS_LICENSE.txt`。
@@ -85,4 +99,4 @@ A：可以。OCR 引擎、语言包和词典全部本地化，断网也能完整
 
 ## 🔗 另一个版本
 
-[english-dictation](https://github.com/katsoa-lunta/english-dictation)：Next.js 16 版，多模态 LLM OCR + 云端 TTS（三档语速），识别更准、发音更好，需要 Coze 运行时部署。本仓库是纯前端单文件版，打开即用、保护隐私。两版单词校验口径不同：Next.js 版允许连字符/撇号/空格短语（1–40 字符），本版仅保留 2–20 个纯字母单词。
+[english-dictation](https://github.com/katsoa-lunta/english-dictation)：Next.js 16 版，多模态 LLM OCR + 云端 TTS（三档语速），识别更准、发音更好，需要 Coze 运行时部署。本仓库是纯前端单文件版，打开即用、保护隐私。两版单词校验口径一致：均允许连字符/撇号/空格短语（OCR 识别结果仍按 2–20 纯字母过滤）。

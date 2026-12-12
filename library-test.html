@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html>
+<head><meta charset="utf-8"><title>library test</title></head>
+<body>
+<iframe id="f" src="/index.html" style="width:800px;height:900px"></iframe>
+<script>
+const results = [];
+const t0 = Date.now();
+function report(step, ok, info) {
+  results.push({ step, ok, info });
+  fetch('/report', { method: 'POST', body: JSON.stringify({ step, ok, info, t: Date.now() - t0 }) }).catch(() => {});
+}
+function done(summary) {
+  fetch('/report', { method: 'POST', body: JSON.stringify({ done: true, summary }) });
+}
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+async function waitFor(fn, timeout, step) {
+  const start = Date.now();
+  while (Date.now() - start < (timeout || 15000)) {
+    try { const v = fn(); if (v) return v; } catch (e) {}
+    await sleep(step || 200);
+  }
+  return null;
+}
+const frame = document.getElementById('f');
+frame.onload = async () => {
+  try {
+    const w = frame.contentWindow;
+    const d = w.document;
+    await sleep(600);
+
+    // 1. 词库入口 → 面板 + 7 分类
+    const entry = d.querySelector('.lib-entry');
+    if (!entry) { report('entry', false, 'button not found'); return done('FAIL'); }
+    entry.click();
+    const catBtns = await waitFor(() => {
+      const btns = d.querySelectorAll('#libCats .lib-cat');
+      return btns.length >= 7 ? btns : null;
+    });
+    report('panel-7cats', !!catBtns, catBtns ? [...catBtns].map(b => b.textContent).join('|') : 'timeout');
+    if (!catBtns) return done('FAIL');
+
+    // 2. 考纲词汇 → 两本考纲书
+    [...d.querySelectorAll('#libCats .lib-cat')].find(b => b.textContent.includes('考纲')).click();
+    await sleep(300);
+    const books = [...d.querySelectorAll('#libBooks .lib-book')].map(b => b.textContent.trim());
+    report('exam-books', books.some(x => x.includes('中考必备')) && books.some(x => x.includes('高考必备')), books.join('|'));
+
+    // 3. 高考必备 → 预览 + 数量选项
+    [...d.querySelectorAll('#libBooks .lib-book')].find(b => b.textContent.includes('高考必备')).click();
+    const detail = await waitFor(() => {
+      const det = d.getElementById('libDetail');
+      return det && !det.classList.contains('hidden') && d.querySelectorAll('#libPreview .row').length > 100 ? det : null;
+    });
+    report('gk-preview', !!detail, detail ? d.querySelectorAll('#libPreview .row').length + ' rows | first: ' + d.querySelector('#libPreview .row').textContent.trim().slice(0, 50) : 'timeout');
+    const radios = [...d.querySelectorAll('#libCounts label')].map(l => l.textContent.trim());
+    report('gk-counts', radios.length === 3, radios.join('|'));
+
+    // 4. 随机 20 词载入
+    [...d.querySelectorAll('#libCounts input')].find(i => i.value === '20').click();
+    await sleep(200);
+    [...d.querySelectorAll('#libDetail button')].find(b => b.textContent.includes('载入词表')).click();
+    const tags = await waitFor(() => {
+      const upload = d.getElementById('stage-upload');
+      if (upload.classList.contains('hidden')) return null;
+      const t = d.querySelectorAll('#wordList .word-tag');
+      return t.length > 0 ? t : null;
+    });
+    report('load-20', !!tags && tags.length === 20, tags ? tags.length + ' tags' : 'timeout');
+
+    // 5. 再载入三年级上册（全部 64）→ 合并 84
+    d.querySelector('.lib-entry').click();
+    await waitFor(() => d.querySelectorAll('#libCats .lib-cat').length >= 7);
+    [...d.querySelectorAll('#libCats .lib-cat')].find(b => b.textContent.includes('小学')).click();
+    await sleep(300);
+    [...d.querySelectorAll('#libBooks .lib-book')].find(b => b.textContent.includes('三年级上册')).click();
+    await waitFor(() => {
+      const det = d.getElementById('libDetail');
+      return det && !det.classList.contains('hidden') && d.querySelectorAll('#libPreview .row').length === 64 ? det : null;
+    });
+    [...d.querySelectorAll('#libDetail button')].find(b => b.textContent.includes('载入词表')).click();
+    const tags2 = await waitFor(() => {
+      const t = d.querySelectorAll('#wordList .word-tag');
+      return t.length > 64 ? t : null;
+    }, 5000);
+    const merged = d.querySelectorAll('#wordList .word-tag').length;
+    report('merge-consistent', !!tags2 && merged === w.app.words.length, 'tags=' + merged + ' words=' + w.app.words.length);
+
+    // 6. 开始听写（totalCount 与词表数一致）
+    [...d.querySelectorAll('button')].find(b => b.textContent.includes('开始听写')).click();
+    await sleep(800);
+    const practice = d.getElementById('stage-practice');
+    const total = d.getElementById('totalCount').textContent;
+    report('practice-start', !practice.classList.contains('hidden') && total === String(w.app.words.length), 'totalCount=' + total + ' words=' + w.app.words.length);
+
+    done('DONE');
+  } catch (e) {
+    report('exception', false, String(e && e.stack || e).slice(0, 300));
+    done('FAIL');
+  }
+};
+</script>
+</body>
+</html>
