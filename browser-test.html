@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<title>RUNNING</title>
+<pre id="out">running...</pre>
+<script src="./vendor/tesseract.min.js"></script>
+<script src="./english-words.js"></script>
+<script src="./ocr-engine.js"></script>
+<script>
+const t0 = performance.now();
+const report = (stage, data) => fetch('/report', {
+  method: 'POST',
+  body: JSON.stringify({ stage, elapsedMs: Math.round(performance.now() - t0), ...data }),
+}).catch(() => {});
+
+(async () => {
+  const out = document.getElementById('out');
+  try {
+    await report('libs_loaded', { hasTesseract: typeof Tesseract !== 'undefined', hasDict: typeof ENGLISH_WORDS !== 'undefined', hasEngine: typeof DictationOCR !== 'undefined' });
+
+    // 1) 图片加载
+    const img = new Image();
+    await new Promise((res, rej) => { img.onload = res; img.onerror = rej; img.src = './ocr-fixtures/handwritten-desk-photo.png'; });
+    await report('img_loaded', { w: img.naturalWidth, h: img.naturalHeight });
+
+    // 2) 图像预处理（浏览器专属链路，重点埋点）
+    const prepared = await DictationOCR.prepareImageForOcr(img, 0);
+    await report('prepared', { length: prepared.length });
+
+    // 3) worker 创建
+    const workers = await Promise.all([
+      DictationOCR.createOcrWorker(),
+      DictationOCR.createOcrWorker(),
+      DictationOCR.createOcrWorker(),
+    ]);
+    await report('workers_ready');
+
+    // 4) 单 worker PSM 3（计时基准）
+    await workers[0].setParameters({ tessedit_pageseg_mode: '3', preserve_interword_spaces: '1' });
+    const r3 = await workers[0].recognize(prepared, {}, { words: true, lines: true });
+    await report('psm3_done', { rawWords: (r3.data.words || []).length });
+
+    // 5) PSM 6 + 11 并行（另两个 worker）
+    await Promise.all([
+      workers[1].setParameters({ tessedit_pageseg_mode: '6', preserve_interword_spaces: '1' }),
+      workers[2].setParameters({ tessedit_pageseg_mode: '11', preserve_interword_spaces: '1' }),
+    ]);
+    const [r6, r11] = await Promise.all([
+      workers[1].recognize(prepared, {}, { words: true, lines: true }),
+      workers[2].recognize(prepared, {}, { words: true, lines: true }),
+    ]);
+    await report('psm6_11_done', { raw6: (r6.data.words || []).length, raw11: (r11.data.words || []).length });
+
+    // 6) 提取 + 合并（与引擎 mergeExtracted 等价）
+    const results = [
+      DictationOCR.extractWordsFromData(r3.data, [], { minBoost: 0 }),
+      DictationOCR.extractWordsFromData(r6.data, [], { minBoost: 0 }),
+      DictationOCR.extractWordsFromData(r11.data, [], { minBoost: 5 }),
+    ];
+    const found = new Map();
+    const uncertain = new Map();
+    for (const r of results) {
+      for (const item of r.words) if (!found.has(item.word) || found.get(item.word).confidence < item.confidence) found.set(item.word, item);
+      for (const item of r.uncertain) if (!uncertain.has(item.word) || uncertain.get(item.word).confidence < item.confidence) uncertain.set(item.word, item);
+    }
+    for (const w of found.keys()) uncertain.delete(w);
+
+    const payload = {
+      status: 'DONE',
+      totalMs: Math.round(performance.now() - t0),
+      wordCount: found.size,
+      words: [...found.keys()],
+      uncertain: [...uncertain.keys()],
+    };
+    out.textContent = JSON.stringify(payload, null, 2);
+    await report('done', payload);
+    document.title = 'DONE';
+  } catch (e) {
+    out.textContent = 'ERROR: ' + ((e && e.message) || e);
+    await report('error', { message: String((e && e.message) || e), stack: e && e.stack ? String(e.stack).slice(0, 500) : '' });
+    document.title = 'ERROR';
+  }
+})();
+</script>

@@ -4,7 +4,9 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>英语听写练习</title>
-  <script src='https://unpkg.com/tesseract.js@5.0.5/dist/tesseract.min.js'></script>
+  <script src='./vendor/tesseract.min.js'></script>
+  <script src='./english-words.js'></script>
+  <script src='./ocr-engine.js'></script>
   <style>
     :root {
       --primary: #4f46e5;
@@ -253,6 +255,10 @@
       <div id="wordSection" class="hidden">
         <h3>识别到的单词</h3>
         <div id="wordList" class="word-list"></div>
+        <div id="uncertainSection" class="hidden">
+          <p class="tip" style="margin-bottom:4px;">🤔 待确认（置信度偏低，确认无误点 ＋ 加入）：</p>
+          <div id="uncertainList" class="word-list"></div>
+        </div>
         <p class="tip">可以删除不需要的单词，或在下框中手动补充（用空格或换行分隔）：</p>
         <textarea id="manualWords" placeholder="在此补充或修改单词..."></textarea>
         <div style="margin-top: 16px; display: flex; gap: 10px;">
@@ -314,6 +320,7 @@
   <script>
     const app = {
       words: [],
+      uncertain: [],
       current: 0,
       answers: [],
       wrong: [],
@@ -356,7 +363,13 @@
 
       async loadTesseract() {
         try {
-          this.worker = await Tesseract.createWorker('eng');
+          this.workers = window.DictationOCR
+            ? await Promise.all([
+                DictationOCR.createOcrWorker(),
+                DictationOCR.createOcrWorker(),
+                DictationOCR.createOcrWorker(),
+              ])
+            : [await Tesseract.createWorker('eng')];
         } catch (e) {
           console.error('Tesseract 加载失败', e);
         }
@@ -378,29 +391,47 @@
       },
 
       async doOcr(imageSrc) {
-        document.getElementById('ocrLoading').classList.remove('hidden');
+        const loading = document.getElementById('ocrLoading');
+        const loadingText = document.getElementById('ocrLoadingText');
+        loading.classList.remove('hidden');
         document.getElementById('wordSection').classList.add('hidden');
-        
+
         try {
-          if (!this.worker) {
-            this.worker = await Tesseract.createWorker('eng');
+          if (!window.DictationOCR) throw new Error('OCR 引擎未加载');
+          if (!this.workers) {
+            // 3 个 worker 并行跑三种版面模式：总耗时≈单遍，识别逻辑不变
+            this.workers = await Promise.all([
+              DictationOCR.createOcrWorker(),
+              DictationOCR.createOcrWorker(),
+              DictationOCR.createOcrWorker(),
+            ]);
           }
-          const { data: { words } } = await this.worker.recognize(imageSrc);
-          // 过滤：只保留英文单词，长度 2-20，去重
-          const rawWords = words
-            .map(w => w.text.trim())
-            .filter(w => /^[a-zA-Z]{2,20}$/.test(w))
-            .map(w => w.toLowerCase());
-          this.words = [...new Set(rawWords)];
+          const result = await DictationOCR.recognizeWordsFromImage(imageSrc, {
+            workers: this.workers,
+            existingWords: this.words,
+            onPass: (angle) => {
+              if (angle !== 0) {
+                loadingText.textContent = `图片方向可能偏转，正在旋转 ${angle}° 重试…`;
+              } else {
+                loadingText.textContent = '正在多模式并行识别，互相补漏…';
+              }
+            },
+          });
+          const newWords = result.words.map(w => w.word);
+          this.words = [...new Set([...this.words, ...newWords])];
+          this.uncertain = (result.uncertain || []).filter(u => !this.words.includes(u.word));
           this.renderWords();
+          this.renderUncertain();
           document.getElementById('wordSection').classList.remove('hidden');
         } catch (e) {
           console.error(e);
           alert('识别失败，请手动输入单词');
           this.words = [];
+          this.uncertain = [];
+          this.renderUncertain();
           document.getElementById('wordSection').classList.remove('hidden');
         } finally {
-          document.getElementById('ocrLoading').classList.add('hidden');
+          loading.classList.add('hidden');
         }
       },
 
@@ -417,6 +448,29 @@
           </span>
         `).join('');
         document.getElementById('manualWords').value = this.words.join('\n');
+      },
+
+      renderUncertain() {
+        const section = document.getElementById('uncertainSection');
+        const list = document.getElementById('uncertainList');
+        if (!this.uncertain || this.uncertain.length === 0) {
+          section.classList.add('hidden');
+          return;
+        }
+        section.classList.remove('hidden');
+        list.innerHTML = this.uncertain.map((u, i) => `
+          <span class="word-tag uncertain" title="置信度 ${Math.round(u.confidence)}">
+            ${u.word}
+            <button onclick="app.addUncertainWord(${i})" title="加入">＋</button>
+          </span>
+        `).join('');
+      },
+
+      addUncertainWord(index) {
+        const item = this.uncertain.splice(index, 1)[0];
+        if (item && !this.words.includes(item.word)) this.words.push(item.word);
+        this.renderWords();
+        this.renderUncertain();
       },
 
       removeWord(index) {
@@ -561,6 +615,8 @@
 
       restart() {
         this.words = [];
+        this.uncertain = [];
+        this.renderUncertain();
         this.current = 0;
         this.answers = [];
         this.wrong = [];
