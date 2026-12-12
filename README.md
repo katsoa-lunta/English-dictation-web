@@ -49,7 +49,8 @@
 1. **OCR 识别准确度**：Tesseract.js 对印刷体识别效果较好，手写体或复杂背景可能识别不准。识别后支持手动修改单词列表。
 2. **语音发音质量**：取决于你的设备系统是否安装了英文语音包。推荐使用 Chrome 或 Edge 浏览器，语音效果较好。
 3. **首次使用加载**：第一次打开应用时，Tesseract.js 会自动下载英文语言包（约 10MB），请保持网络连接。
-4. **浏览器兼容性**：需要支持 Web Speech API 的现代浏览器（Chrome、Edge、Safari、Firefox 等）。
+4. **识别过滤规则**：仅保留 2–20 个字母的纯英文单词；单字母词（a/I）与带连字符/撇号的词（如 mother-in-law、don't）会被过滤，识别后可手动补充。
+5. **浏览器兼容性**：需要支持 Web Speech API 的现代浏览器（Chrome、Edge、Safari、Firefox 等）。
 
 ---
 
@@ -72,3 +73,9 @@ A：首次加载语言包后，部分浏览器支持离线缓存。但为获得�
 
 ---
 如果觉得这个项目对你有帮助，欢迎点个 ⭐ Star！
+
+---
+
+## 🔗 另一个版本
+
+[english-dictation](https://github.com/katsoa-lunta/english-dictation)：Next.js 16 版，多模态 LLM OCR + 云端 TTS（三档语速），识别更准、发音更好，需要 Coze 运行时部署。本仓库是纯前端单文件版，打开即用、保护隐私。
