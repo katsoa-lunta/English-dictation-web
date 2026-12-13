@@ -37,7 +37,10 @@ frame.onload = async () => {
       const btns = d.querySelectorAll('#libCats .lib-cat');
       return btns.length >= 7 ? btns : null;
     });
-    report('panel-7cats', !!catBtns, catBtns ? [...catBtns].map(b => b.textContent).join('|') : 'timeout');
+    // 关键：面板必须真实可见（stage-library 无 hidden 且 stage-upload 已隐藏）
+    const libVisible = !d.getElementById('stage-library').classList.contains('hidden');
+    const uploadHidden = d.getElementById('stage-upload').classList.contains('hidden');
+    report('panel-7cats', !!catBtns && libVisible && uploadHidden, 'visible=' + libVisible + ' uploadHidden=' + uploadHidden + ' | ' + (catBtns ? [...catBtns].map(b => b.textContent).join('|') : 'timeout'));
     if (!catBtns) return done('FAIL');
 
     // 2. 考纲词汇 → 两本考纲书
